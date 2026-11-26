@@ -1038,16 +1038,9 @@ class _BlurryCloseUpDialog extends StatelessWidget {
                 color: AppColors.textPrimary,
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'The photo is not sharp. Move a little closer, hold the phone '
-              'steady and use good light.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
             const SizedBox(height: 20),
             NeonButton(
-              label: 'DOBARA LEIN · RETAKE',
+              label: 'RETAKE',
               icon: Icons.camera_alt_rounded,
               color: AppColors.amber,
               pulse: false,
