@@ -12,10 +12,12 @@ const copy = (from, to) => {
 };
 
 mkdirSync('public/tflite', { recursive: true });
-const tfl = join(nm, '@tensorflow/tfjs-tflite/dist');
-for (const f of readdirSync(tfl)) {
-  if (/^tflite_web_api_.*\.(js|wasm)$/.test(f) || f === 'tf-tflite.min.js') copy(join(tfl, f), join('public/tflite', f));
+// The TFLite web runtime: its WebAssembly files are in the package's wasm/ folder.
+const tflWasm = join(nm, '@tensorflow/tfjs-tflite/wasm');
+for (const f of readdirSync(tflWasm)) {
+  if (/^tflite_web_api_.*\.(js|wasm)$/.test(f)) copy(join(tflWasm, f), join('public/tflite', f));
 }
+copy(join(nm, '@tensorflow/tfjs-tflite/dist/tf-tflite.min.js'), 'public/tflite/tf-tflite.min.js');
 copy(join(nm, '@tensorflow/tfjs/dist/tf.min.js'), 'public/tflite/tf.min.js');
 
 mkdirSync('public/ort', { recursive: true });
@@ -42,6 +44,13 @@ if (existsSync('models')) {
 const required = [
   'public/tflite/tf.min.js',
   'public/tflite/tf-tflite.min.js',
+  'public/tflite/tflite_web_api_client.js',
+  'public/tflite/tflite_web_api_cc.js',
+  'public/tflite/tflite_web_api_cc.wasm',
+  'public/tflite/tflite_web_api_cc_simd.js',
+  'public/tflite/tflite_web_api_cc_simd.wasm',
+  'public/ort/ort-wasm-simd-threaded.wasm',
+  'public/ort/ort-wasm-simd-threaded.mjs',
   'public/ort/ort.min.js',
   'public/models/yolo11s_currency.tflite',
   'public/models/monument_classifier.tflite',
