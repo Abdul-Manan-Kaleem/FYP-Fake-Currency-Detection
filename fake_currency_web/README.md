@@ -13,8 +13,17 @@ npm install          # also copies models + web runtimes into public/ (scripts/s
 npm run dev          # http://localhost:3000
 ```
 
-The Rs 5,000 alteration model runs as ONNX in the browser. If `public/models/rs5000_mobilenetv3large.onnx`
-is missing, create it once with `python scripts/convert_rs5000_onnx.py`.
+The Rs 5,000 alteration model runs as ONNX in the browser. Its ONNX copy is kept in `models/`
+(made with `python scripts/convert_rs5000_onnx.py`).
+
+## Deploy on Vercel
+
+1. On vercel.com: **Add New → Project**, import the GitHub repository.
+2. Set **Root Directory** to `fake_currency_web` (framework: Next.js; other settings default).
+3. Deploy. `npm run build` copies the models from `../fake_currency_detector/assets/models` and the
+   web runtimes from `node_modules`, and stops if any of them is missing.
+
+Every push to the production branch redeploys. No environment variables or API keys are needed.
 
 Other commands: `npm run build`, `npm test` (vitest), `npm run lint`.
 

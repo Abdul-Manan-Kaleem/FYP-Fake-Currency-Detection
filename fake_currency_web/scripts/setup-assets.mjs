@@ -33,7 +33,26 @@ if (existsSync(assets)) {
 } else {
   console.warn(`setup-assets: ${assets} not found - copy the models into public/models by hand`);
 }
-if (!existsSync('public/models/rs5000_mobilenetv3large.onnx')) {
-  console.warn('setup-assets: public/models/rs5000_mobilenetv3large.onnx missing - run scripts/convert_rs5000_onnx.py');
+// The ONNX copy of the Rs 5,000 model is kept in this folder's models/ (made by scripts/convert_rs5000_onnx.py).
+if (existsSync('models')) {
+  for (const f of readdirSync('models')) if (f.endsWith('.onnx')) copy(join('models', f), join('public/models', f));
+}
+
+// `--strict` (used by `npm run build`, e.g. on Vercel): stop if anything the browser needs is missing.
+const required = [
+  'public/tflite/tf.min.js',
+  'public/tflite/tf-tflite.min.js',
+  'public/ort/ort.min.js',
+  'public/models/yolo11s_currency.tflite',
+  'public/models/monument_classifier.tflite',
+  'public/models/portrait_classifier.tflite',
+  'public/models/portrait_face_classifier.tflite',
+  'public/models/mobilenetv3_pkr5000_counterfeit.tflite',
+  'public/models/rs5000_mobilenetv3large.onnx',
+];
+const missing = required.filter((f) => !existsSync(f));
+if (missing.length) {
+  console.warn(`setup-assets: missing ${missing.join(', ')}`);
+  if (process.argv.includes('--strict')) process.exit(1);
 }
 console.log('setup-assets: done');

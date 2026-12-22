@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 SRC = "../fake_currency_detector/assets/models/rs5000_mobilenetv3large.tflite"
-DST = "public/models/rs5000_mobilenetv3large.onnx"
+DST = "models/rs5000_mobilenetv3large.onnx"
 subprocess.run(
     [sys.executable, "-m", "tf2onnx.convert", "--tflite", SRC, "--output", DST, "--opset", "15"],
     check=True,
