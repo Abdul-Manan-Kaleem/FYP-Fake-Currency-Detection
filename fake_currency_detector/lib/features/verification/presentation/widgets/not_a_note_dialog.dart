@@ -71,14 +71,14 @@ class _NotANoteDialog extends StatelessWidget {
   String get _title => switch (kind) {
     'paper' => 'NOT A PROPER IMAGE',
     'partial' => 'INCOMPLETE NOTE IMAGE',
-    _ => 'INVALID OBJECT DETECTED',
+    _ => 'FAKE NOTE',
   };
 
   /// Optional amber line under the heading (null for the default kind).
   String? get _subtitle => switch (kind) {
     'paper' => 'PAPER / A4 PAGE DETECTED',
     'partial' => 'HALF / PARTIAL NOTE DETECTED',
-    _ => null,
+    _ => 'NO SECURITY FEATURE FOUND',
   };
 
   /// Main explanation paragraph for this [kind].

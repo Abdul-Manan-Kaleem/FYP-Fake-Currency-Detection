@@ -198,9 +198,10 @@ class SideError {
   /// The photograph is not a banknote: shown right after the first photo, so
   /// the user is never asked for the back of something that is not a note.
   static const notABanknote = SideError(
-    title: 'INVALID IMAGE',
+    title: 'FAKE NOTE',
     notBanknote: true,
-    english: 'The uploaded image is not of Pakistani currency.',
+    english: 'No security feature was found. '
+        'The uploaded image is not of Pakistani currency.',
   );
 
   /// The user scanned the back when the front was expected.

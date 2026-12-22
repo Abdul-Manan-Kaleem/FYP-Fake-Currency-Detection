@@ -221,7 +221,13 @@ class OnDeviceCurrencyVerificationRepository
   @override
   Future<SideCheck> checkSide(String imagePath) async {
     final scan = await scanSide(imagePath);
-    final trusted = scan.monumentVerified ? scan.monument : null;
+    // The monument model is only trusted when the scanner also found at least
+    // one note feature: a photo with no security feature at all (a face, a
+    // random object) must never be taken for the back of a note.
+    final anyFeature = scan.detections
+        .any((d) => d.score >= NoteSideRules.minScore);
+    final trusted =
+        scan.monumentVerified && anyFeature ? scan.monument : null;
     final side = NoteSideRules.classify(scan.detections, trusted);
     final note = _bestNote(scan.detections);
     final m = trusted;
