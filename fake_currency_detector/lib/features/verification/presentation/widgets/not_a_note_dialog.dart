@@ -71,14 +71,14 @@ class _NotANoteDialog extends StatelessWidget {
   String get _title => switch (kind) {
     'paper' => 'NOT A PROPER IMAGE',
     'partial' => 'INCOMPLETE NOTE IMAGE',
-    _ => 'INVALID OBJECT DETECTED',
+    _ => 'FAKE NOTE',
   };
 
   /// Optional amber line under the heading (null for the default kind).
   String? get _subtitle => switch (kind) {
     'paper' => 'PAPER / A4 PAGE DETECTED',
     'partial' => 'HALF / PARTIAL NOTE DETECTED',
-    _ => null,
+    _ => 'NO SECURITY FEATURE FOUND',
   };
 
   /// Main explanation paragraph for this [kind].
@@ -90,9 +90,7 @@ class _NotANoteDialog extends StatelessWidget {
       'Only part of the note is in the image. The app checks '
           'the whole note, so a half or cut-off note cannot be verified.',
     _ =>
-      'The captured image is not recognized as a Pakistani currency '
-          'note. Please ensure the note is placed on a flat surface with '
-          'sufficient lighting and try again.',
+      'The uploaded image is not of Pakistani currency.',
   };
 
   @override

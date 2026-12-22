@@ -114,7 +114,7 @@ class VerificationEngine {
       confidence: const ConfidenceScoreModel.inconclusive(),
       checks: const [],
       messages: [
-        'The captured image is not recognized as a Pakistani currency note.',
+        'The uploaded image is not of Pakistani currency.',
         ...reasons,
       ],
       analyzedAt: _now,
@@ -176,7 +176,7 @@ class VerificationEngine {
         confidence: const ConfidenceScoreModel.inconclusive(),
         checks: const [],
         messages: [
-          'The captured image is not recognized as a Pakistani currency note.',
+          'The uploaded image is not of Pakistani currency.',
           ...analysis.rejectionReasons,
         ],
         analyzedAt: _now,
@@ -239,6 +239,12 @@ class VerificationEngine {
         _microprint(analysis.microprint, front.denomination),
       _monument(
         analysis.monument,
+        _agreedDenomination(front, back) ?? front.denomination,
+      ),
+      // Quaid-e-Azam portrait on the front, checked the same way as the
+      // monument on the back.
+      _portrait(
+        analysis.portrait,
         _agreedDenomination(front, back) ?? front.denomination,
       ),
     ];
@@ -322,7 +328,11 @@ class VerificationEngine {
     // other check passed.
     final monumentFailed = checks.any(
         (c) => c.id == FeatureCheckId.monument && c.status == CheckStatus.fail);
+    // The same holds for a confidently wrong Quaid-e-Azam portrait on the front.
+    final portraitFailed = checks.any(
+        (c) => c.id == FeatureCheckId.portrait && c.status == CheckStatus.fail);
     final verdict = (monumentFailed ||
+            portraitFailed ||
             failures.isNotEmpty ||
             band != ScoreBand.authentic)
         ? VerificationVerdict.fake
@@ -337,6 +347,9 @@ class VerificationEngine {
       if (monumentFailed && denom != null)
         'Fake note: the monument on the back does not match. A Rs $denom '
             'note should show ${CurrencyRules.monuments[denom]}.',
+      if (portraitFailed && denom != null)
+        'Fake note: the Quaid-e-Azam portrait on the front does not match a '
+            'Rs $denom note.',
       if (failures.isEmpty && skipped.isEmpty)
         analysis.rs5000OnlyReason == null
             ? 'All YOLO11s security features and OCR serial checks passed, '
@@ -837,28 +850,29 @@ class VerificationEngine {
 
     final CheckStatus status;
     final String summary;
-    // Order of rules: wrong mark type present -> fail; none of the right
-    // type -> fail (or unclear if only faint); too many boxes -> fail;
-    // otherwise pass.
-    if (other.count > 0) {
+    // STRICT RULE: the note must show EXACTLY the required number of its own
+    // mark (Rs 20: 1 line, Rs 50: 2, Rs 100: 3, Rs 500: 1 dot, Rs 1,000: 2,
+    // Rs 5,000: 3) and none of the other type. Fewer or more is a FAIL, which
+    // makes the whole note FAKE even when every other feature passes.
+    // The only exception is a mark seen so faintly that nothing was counted:
+    // that is "unclear" (retake), not a fail.
+    final seen = mine.observedMarks;
+    if (other.observedMarks > 0) {
       status = CheckStatus.fail;
       summary = 'Security $otherKind found, but $rs uses ${plural(n, kind)}';
-    } else if (mine.count == 0) {
+    } else if (seen == 0) {
       status = mine.uncertainCount > 0
           ? CheckStatus.inconclusive
           : CheckStatus.fail;
       summary = status == CheckStatus.inconclusive
           ? 'Security ${kind}s only faintly detected · retake in better light'
-          : 'No security ${kind}s found ($rs has $n)';
-    } else if (mine.count > n) {
+          : 'No security ${kind}s found ($rs needs $n)';
+    } else if (seen != n) {
       status = CheckStatus.fail;
-      summary = '${mine.count} $kind regions found ($rs has $n)';
+      summary = '$seen ${plural(seen, kind)} found, $rs needs exactly $n';
     } else {
       status = CheckStatus.pass;
-      final counted = mine.markCount;
-      summary = counted == n
-          ? 'Security ${plural(n, kind)}: $n of $n counted'
-          : 'Security ${plural(n, kind)} region found ($rs has $n)';
+      summary = 'Security ${plural(n, kind)}: $n of $n counted';
     }
 
     return _check(
@@ -877,18 +891,16 @@ class VerificationEngine {
           label: 'Security $kind regions (YOLO)',
           value: '${mine.count}${_uncertain(mine)}'
               '${mine.count > 0 ? ' · ${_pct(mine.confidence)}' : ''}',
-          ok: mine.count >= 1 && mine.count <= n,
         ),
-        if (mine.markCount != null)
-          CheckDetailModel(
-            label: '${kind[0].toUpperCase()}${kind.substring(1)}s counted in region',
-            value: '${mine.markCount} of $n',
-            ok: mine.markCount == n ? true : null,
-          ),
+        CheckDetailModel(
+          label: '${kind[0].toUpperCase()}${kind.substring(1)}s counted',
+          value: '$seen of $n required',
+          ok: seen == n,
+        ),
         CheckDetailModel(
           label: 'Security $otherKind (must be absent)',
           value: '${other.count}${_uncertain(other)}',
-          ok: other.count == 0,
+          ok: other.observedMarks == 0,
         ),
       ],
     );
@@ -1445,6 +1457,170 @@ class VerificationEngine {
       critical: true,
       details: details,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // ---- Check: front-side Quaid-e-Azam portrait ----
+  // ---------------------------------------------------------------------------
+
+  /// Check 12: the Quaid-e-Azam portrait on the FRONT (same method as the
+  /// monument check on the back). Pass: the note's own portrait design with
+  /// >= 0.60. Fail (-> FAKE): another value's design or 'invalid' with >= 0.60.
+  /// Below 0.60: not checked, never fail.
+  ///  * skipped: model missing, not trained on this denomination, unknown
+  ///    denomination, or confidence under 0.60.
+  ///  * warning: the model is preliminary (not "verified"): reported only.
+  ///  * fail: a verified model confidently sees a different front.
+  /// Weight 10. Critical, and evaluate() turns it into a FAKE result.
+  FeatureCheckModel _portraitDesign(PortraitResultModel? p, int? denomination) {
+    const title = 'Quaid-e-Azam Portrait';
+    FeatureCheckModel skipped(String summary) => _check(
+          id: FeatureCheckId.portrait,
+          title: title,
+          weight: ScoreWeights.portrait,
+          status: CheckStatus.skipped,
+          summary: summary,
+        );
+
+    if (p == null) return skipped('Not run');
+    if (!p.modelAvailable) {
+      return skipped('Portrait model not installed '
+          '(assets/models/portrait_classifier.tflite)');
+    }
+    if (denomination == null || !CurrencyRules.isSupported(denomination)) {
+      return skipped('Denomination unknown, so the expected portrait is unknown');
+    }
+    if (p.knownDenominations.isNotEmpty &&
+        !p.knownDenominations.contains(denomination)) {
+      return skipped('Portrait model not trained on Rs $denomination yet');
+    }
+
+    final seenDenom = p.denomination;
+    final seenName =
+        seenDenom == null ? 'no valid portrait' : 'the Rs $seenDenom portrait';
+    final details = [
+      CheckDetailModel(
+          label: 'Expected', value: 'Quaid-e-Azam portrait of Rs $denomination'),
+      CheckDetailModel(
+        label: 'Model says',
+        value: '${p.label ?? '—'} · ${_pct(p.confidence)}',
+        ok: p.confidence < CurrencyRules.portraitMinConfidence
+            ? null
+            : seenDenom == denomination,
+      ),
+    ];
+
+    if (p.confidence < CurrencyRules.portraitMinConfidence) {
+      return _check(
+        id: FeatureCheckId.portrait,
+        title: title,
+        weight: ScoreWeights.portrait,
+        status: CheckStatus.skipped,
+        summary: 'Portrait not clear (${_pct(p.confidence)}) · '
+            'take a clearer photo of the front',
+        details: details,
+      );
+    }
+    if (seenDenom == denomination) {
+      return _check(
+        id: FeatureCheckId.portrait,
+        title: title,
+        weight: ScoreWeights.portrait,
+        status: CheckStatus.pass,
+        summary: 'Front side verified – Quaid-e-Azam portrait matched',
+        confidence: p.confidence,
+        details: details,
+      );
+    }
+    if (!p.verified) {
+      return _check(
+        id: FeatureCheckId.portrait,
+        title: title,
+        weight: ScoreWeights.portrait,
+        status: CheckStatus.warning,
+        summary: 'Front looks like $seenName, expected the Rs $denomination '
+            'design · preliminary model, please check the front yourself',
+        details: details,
+      );
+    }
+    return _check(
+      id: FeatureCheckId.portrait,
+      title: title,
+      weight: ScoreWeights.portrait,
+      status: CheckStatus.fail,
+      summary: 'Wrong front side: the portrait side does not match a genuine '
+          'Rs $denomination note ($seenName instead)',
+      critical: true,
+      details: details,
+    );
+  }
+
+  /// The portrait check shown to the user. It combines two small models:
+  ///  * the DESIGN model ([_portraitDesign]): is this the front of the right
+  ///    note value?
+  ///  * the FACE model: is the portrait the genuine Quaid-e-Azam, or has it
+  ///    been changed (another person, glasses, earrings, a nose pin, a smile
+  ///    or sad mouth drawn on it, covered)?
+  /// The check passes only when the face model says "genuine" (and the design
+  /// does not fail). A confident "tampered" (60% or more) from a verified face
+  /// model fails the check and makes the note FAKE. Below 60% it is "not
+  /// checked", never a fail. Without the face model the check works as before.
+  FeatureCheckModel _portrait(PortraitResultModel? p, int? denomination) {
+    const title = 'Quaid-e-Azam Portrait';
+    final design = _portraitDesign(p, denomination);
+    if (p == null || !p.faceAvailable) return design;
+
+    final minConf = CurrencyRules.portraitMinConfidence;
+    final genuine = p.faceLabel == 'genuine';
+    final clear = p.faceLabel != null && p.faceConfidence >= minConf;
+    final details = [
+      ...design.details,
+      CheckDetailModel(
+        label: 'Face check',
+        value: '${p.faceLabel ?? '—'} · ${_pct(p.faceConfidence)}',
+        ok: clear ? genuine : null,
+      ),
+    ];
+    FeatureCheckModel make(CheckStatus status, String summary,
+            {double confidence = 1, bool critical = false}) =>
+        _check(
+          id: FeatureCheckId.portrait,
+          title: title,
+          weight: ScoreWeights.portrait,
+          status: status,
+          summary: summary,
+          confidence: confidence,
+          critical: critical,
+          details: details,
+        );
+
+    // A wrong front design already failed: keep that result.
+    if (design.status == CheckStatus.fail) {
+      return make(CheckStatus.fail, design.summary, critical: true);
+    }
+    if (!clear) {
+      return make(CheckStatus.skipped,
+          'Portrait face not clear (${_pct(p.faceConfidence)}) · take a clearer photo of the front');
+    }
+    if (!genuine) {
+      if (!p.faceVerified) {
+        return make(CheckStatus.warning,
+            'The portrait may be changed · preliminary model, please check the portrait yourself');
+      }
+      return make(
+        CheckStatus.fail,
+        'The portrait is not the genuine Quaid-e-Azam portrait (another face, '
+        'an accessory such as glasses, earrings or a nose pin, or a changed expression)',
+        critical: true,
+      );
+    }
+    // The face is the genuine portrait.
+    if (design.status == CheckStatus.warning) return design;
+    final conf = design.status == CheckStatus.pass
+        ? (p.faceConfidence < p.confidence ? p.faceConfidence : p.confidence)
+        : p.faceConfidence;
+    return make(CheckStatus.pass, 'Front side verified – Quaid-e-Azam portrait matched',
+        confidence: conf);
   }
 
   /// Formats 0..1 as a whole-number percent, for example 0.87 -> "87%".

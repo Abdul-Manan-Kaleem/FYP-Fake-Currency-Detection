@@ -18,17 +18,34 @@ live in `app/` was removed; its history is still in git.)
 
 How a note is checked:
 
-1. **Capture** both sides with the ML Kit document scanner (or gallery, or basic camera). After each
-   photo the app checks it is a banknote and that it is the right side.
+1. **Capture** both sides with the ML Kit document scanner in base mode (crop and rotate only, no
+   automatic filters), or gallery, or basic camera. After each photo the app checks it is a banknote and
+   that it is the right side. Photos are **never enhanced automatically**: the original photo is checked
+   by default. On the review screen an **Enhance photos** switch (OFF by default) lets the user turn
+   enhancement ON or OFF at any time; ON checks enhanced copies, OFF goes back to the originals (the
+   original files are never changed).
 2. **Detect** the denomination and six features (printed year, SBP seal, security dots, security lines,
    security thread, serial number) with **YOLOv11s**.
 3. **Read** the two serial numbers and the printed year with ML Kit text recognition.
 4. **Classify** with MobileNetV3 Large models: two for Rs5,000 notes (alteration and genuine/counterfeit).
    (`kSmallCnnEnabled` in `currency_rules.dart`).
-5. **Check the monument** printed on the back against the denomination.
-6. **Decide** with a rule engine that returns one of: PASSED APP CHECKS, UNABLE TO VERIFY,
-   FAKE, INCOMPLETE, or NOT A BANKNOTE. A poor photo or a missed
-   detection is never reported as a counterfeit.
+5. **Check the monument** printed on the back and the **Quaid-e-Azam portrait** on the front against the
+   denomination (two small image classifiers; a confident mismatch is FAKE).
+6. **Decide** with a rule engine. The verdict is only **REAL** or **FAKE**: any failed feature makes the
+   note FAKE. A photo with no security feature at all (not a Pakistani note) is also shown as FAKE NOTE.
+   UNABLE TO VERIFY and INCOMPLETE are shown only when the photos cannot be
+   judged (a poor photo or a missed detection is never reported as a counterfeit). The result screen
+   shows the verdict first, then the security-features list, then the scanned images.
+
+Strict rules in the engine:
+
+- **Dots / lines** (counted separately, on the original image): the note must show exactly Rs 10 none,
+  Rs 20 one line, Rs 50 two lines, Rs 100 three lines, Rs 500 one dot, Rs 1,000 two dots, Rs 5,000
+  three dots. Fewer or more, or the wrong mark type, fails the feature and the note is FAKE even if
+  every other feature passes.
+- **Serial number**: it must look random. Repeated digits (000000000, 111111111) or a pattern
+  (1234567890, 9876543210, alternating digits) are FAKE.
+- All messages are in English.
 
 Everything runs on the phone through TensorFlow Lite.
 
@@ -43,6 +60,13 @@ Taken from the training notebooks in this repository (test sets of each model):
 | Monument classifier | Building on the back, 7 monuments + invalid | 1.000 per monument, 0.985 invalid |
 
 These are model scores on their own test sets, not the accuracy of the whole app on real notes.
+
+## Scan history
+
+Every scan is saved automatically in a local SQLite database (time, denomination, result, confidence, the
+status of each security feature). The History button on the capture screen lists the scans and exports them
+as CSV. Study notes for the viva (database vs CSV, how the confidence score is calculated) are in
+`fake_currency_detector/docs/VIVA_NOTES.md`.
 
 ## 10-fold cross-validation
 

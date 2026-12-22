@@ -35,7 +35,7 @@ enum VerificationVerdict {
         fake => 'FAKE NOTE',
         unableToVerify => 'UNABLE TO VERIFY',
         incomplete => 'INCOMPLETE',
-        notBanknote => 'INVALID OBJECT DETECTED',
+        notBanknote => 'FAKE NOTE',
       };
 
   /// Shorter text for small spaces (for example history list).
@@ -44,7 +44,7 @@ enum VerificationVerdict {
         fake => 'FAKE',
         unableToVerify => 'UNABLE TO VERIFY',
         incomplete => 'INCOMPLETE',
-        notBanknote => 'NOT A BANKNOTE',
+        notBanknote => 'FAKE',
       };
 
   /// Word shown under the gauge percentage.

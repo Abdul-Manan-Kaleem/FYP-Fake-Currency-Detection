@@ -18,6 +18,7 @@ import '../on_device/note_presence.dart';
 import '../on_device/note_side_classifier.dart';
 import '../on_device/partial_note_detector.dart';
 import '../on_device/pkr5000_counterfeit_classifier.dart';
+import '../on_device/portrait_classifier.dart';
 import '../on_device/note_text_parser.dart';
 import '../on_device/rs5000_anomaly_classifier.dart';
 import '../on_device/yolo_decoder.dart';
@@ -143,6 +144,12 @@ class OnDeviceCurrencyVerificationRepository
   /// Back-side monument classifier. Resolves to null if not installed.
   Future<MonumentClassifier?>? _monument;
 
+  /// Front-side Quaid-e-Azam portrait classifier. Resolves to null if not installed.
+  Future<PortraitClassifier?>? _portrait;
+
+  /// Face-level portrait classifier (genuine Quaid-e-Azam vs changed). Null if not installed.
+  Future<PortraitClassifier?>? _portraitFace;
+
   /// Scans by image path. A path is a unique captured file, so a retake is a
   /// new entry; old entries are dropped on [forget].
   final Map<String, Future<SideScan>> _scans = {};
@@ -214,7 +221,13 @@ class OnDeviceCurrencyVerificationRepository
   @override
   Future<SideCheck> checkSide(String imagePath) async {
     final scan = await scanSide(imagePath);
-    final trusted = scan.monumentVerified ? scan.monument : null;
+    // The monument model is only trusted when the scanner also found at least
+    // one note feature: a photo with no security feature at all (a face, a
+    // random object) must never be taken for the back of a note.
+    final anyFeature = scan.detections
+        .any((d) => d.score >= NoteSideRules.minScore);
+    final trusted =
+        scan.monumentVerified && anyFeature ? scan.monument : null;
     final side = NoteSideRules.classify(scan.detections, trusted);
     final note = _bestNote(scan.detections);
     final m = trusted;
@@ -602,6 +615,68 @@ class OnDeviceCurrencyVerificationRepository
         }
       }
 
+      // ---- Step 3b: Quaid-e-Azam portrait on the front ----
+      // Same idea as the monument check on the back: a small image classifier
+      // looks at the whole front photo. A failure here is only logged; the
+      // check then reports "not clear" instead of stopping the scan.
+      sw = Stopwatch()..start();
+      final portraitModel = await (_portrait ??= PortraitClassifier.tryLoad());
+      var portraitResult = const PortraitResultModel.notInstalled();
+      if (portraitModel != null) {
+        try {
+          final p = await portraitModel.classify(fs.prepared.pixels);
+          debugPrint('Portrait ${front.path} → ${p.label} '
+              '${p.confidence.toStringAsFixed(2)}');
+          portraitResult = PortraitResultModel(
+            modelAvailable: true,
+            label: p.label,
+            confidence: p.confidence,
+            verified: portraitModel.verified,
+            knownDenominations: portraitModel.knownDenominations,
+          );
+        } on Object catch (e) {
+          debugPrint('Portrait classification failed: $e');
+          portraitResult = PortraitResultModel(
+            modelAvailable: true,
+            verified: portraitModel.verified,
+            knownDenominations: portraitModel.knownDenominations,
+          );
+        }
+      }
+      // Face-level model: is the portrait the genuine Quaid-e-Azam, or changed
+      // (another person, glasses, earrings, nose pin, smile / sad mouth)?
+      final faceModel = await (_portraitFace ??= PortraitClassifier.tryLoadFace());
+      if (faceModel != null) {
+        try {
+          final f = await faceModel.classify(fs.prepared.pixels);
+          debugPrint('Portrait face ${front.path} → ${f.label} '
+              '${f.confidence.toStringAsFixed(2)}');
+          portraitResult = PortraitResultModel(
+            modelAvailable: portraitResult.modelAvailable,
+            label: portraitResult.label,
+            confidence: portraitResult.confidence,
+            verified: portraitResult.verified,
+            knownDenominations: portraitResult.knownDenominations,
+            faceAvailable: true,
+            faceLabel: f.label,
+            faceConfidence: f.confidence,
+            faceVerified: faceModel.verified,
+          );
+        } on Object catch (e) {
+          debugPrint('Portrait face classification failed: $e');
+          portraitResult = PortraitResultModel(
+            modelAvailable: portraitResult.modelAvailable,
+            label: portraitResult.label,
+            confidence: portraitResult.confidence,
+            verified: portraitResult.verified,
+            knownDenominations: portraitResult.knownDenominations,
+            faceAvailable: true,
+            faceVerified: faceModel.verified,
+          );
+        }
+      }
+      timings['portrait'] = lap(sw);
+
       // ---- Step 4: assemble the evidence bundle ----
       // The monument result comes from the back-side scan done earlier.
       timings['total'] = lap(total);
@@ -627,6 +702,7 @@ class OnDeviceCurrencyVerificationRepository
                 knownDenominations: bs.monumentKnown,
               )
             : const MonumentResultModel.notInstalled(),
+        portrait: portraitResult,
         rs5000OnlyReason: rs5000Only,
         timingsMs: timings,
         detections: detections,
@@ -735,5 +811,7 @@ class OnDeviceCurrencyVerificationRepository
     (await _counterfeitCnn)?.close();
     (await _smallCnn)?.close();
     (await _monument)?.close();
+    (await _portrait)?.close();
+    (await _portraitFace)?.close();
   }
 }
