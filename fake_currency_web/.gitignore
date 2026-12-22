@@ -43,6 +43,7 @@ next-env.d.ts
 # copied by scripts/setup-assets.mjs (models and web runtimes are not stored in git)
 /public/models/
 /public/tflite/
+/public/tflite-rt/
 /public/ort/
 
 # Tesseract language data downloaded at run time

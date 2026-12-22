@@ -32,9 +32,9 @@ function loadScript(src: string): Promise<void> {
 let tfliteReady: Promise<void> | null = null;
 function ensureTflite(): Promise<void> {
   tfliteReady ??= (async () => {
-    await loadScript('/tflite/tf.min.js');
-    await loadScript('/tflite/tf-tflite.min.js');
-    window.tflite.setWasmPath('/tflite/');
+    await loadScript('/tflite-rt/tf.min.js');
+    await loadScript('/tflite-rt/tf-tflite.min.js');
+    window.tflite.setWasmPath('/tflite-rt/');
   })();
   return tfliteReady;
 }
